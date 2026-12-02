@@ -5,7 +5,7 @@
 **Setup.**
 - Data: ClinVar tab-delimited exports; high-confidence germline variants (≥2 concordant submitters, expert panel or practice guideline), each with up to 8 abstracts of the PubMed papers cited for it (generic citations removed)
 - Test set: 300 variants, balanced (100 P/LP, 100 VUS, 100 B/LB), gene-disjoint split
-- Models: Qwen2.5 3B/7B, Gemma 4 E4B, Llama 3.1 8B, run via Ollama, zero-shot prompt
+- Models: Qwen2.5 3B/7B, Gemma 4 E4B, Llama 3.1 8B, 4-bit, run via Ollama, zero-shot prompt
 - Baseline: TF-IDF + logistic regression (name only, and name + abstracts)
 - Stats: bootstrap 95% CIs, paired bootstrap and McNemar tests
 
