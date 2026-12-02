@@ -1,4 +1,4 @@
-"""Write one bare DOI per line (input for PyPaperBot) from the PubMed abstracts CSV."""
+"""Write one bare DOI per line from the PubMed abstracts CSV."""
 
 import pandas as pd
 
