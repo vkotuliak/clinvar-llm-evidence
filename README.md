@@ -1,84 +1,64 @@
-# ClinVar Data Processing and Analysis Pipeline
+# Benchmarking open-weight LLMs on ClinVar clinical-significance prediction
 
-This project tests whether small open-weight LLMs can predict a genetic variant’s clinical significance in ClinVar (pathogenic, uncertain or benign) from the scientific papers linked to it, and compares them with a TF-IDF + logistic regression baseline.
+**Question.** Can small open-weight LLMs predict a variant's clinical significance (pathogenic / VUS / benign) from its name, and does giving them the linked papers' abstracts help?
 
-**Key result**: on a balanced 300-variant test set, the simple baseline (macro-F1 0.65) beat every LLM (best 0.50).
+**Setup.**
+- Data: ClinVar tab-delimited exports; high-confidence germline variants (≥2 concordant submitters, expert panel or practice guideline), each with up to 8 abstracts of the PubMed papers cited for it (generic citations removed)
+- Test set: 300 variants, balanced (100 P/LP, 100 VUS, 100 B/LB), gene-disjoint split
+- Models: Qwen2.5 3B/7B, Gemma 4 E4B, Llama 3.1 8B, run via Ollama, zero-shot prompt
+- Baseline: TF-IDF + logistic regression (name only, and name + abstracts)
+- Stats: bootstrap 95% CIs, paired bootstrap and McNemar tests
 
-## Data Processing Workflow
+**Results.**
+| System | Macro-F1 [95% CI] |
+|---|---|
+| TF-IDF + LR, name + abstracts | 0.647 [0.592, 0.699] |
+| Qwen2.5 7B (no evidence), best LLM | 0.499 [0.440, 0.555] |
+| Gemma 4 E4B (with evidence) | 0.415 [0.374, 0.456] |
+| Majority class | 0.167 |
 
-Follow these steps sequentially to process the data.
+- The baseline beats the best LLM by at least 0.148 macro-F1 (McNemar p = 0.0006).
+- Abstracts help Gemma (+0.12) and Llama (+0.06) but not Qwen (−0.03, not significant).
+- Full table and figures: [results/results.md](results/results.md)
 
-### 1. Download ClinVar Database
-First, download the ClinVar database from the official NCBI FTP server:
-[https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/](https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/)
+**Limitations.** One split, n = 300, zero-shot prompts with no tuning, quantised models;
+abstracts may mention the classification, which could leak the label.
 
-Download the `ClinVarFullRelease_*.xml.gz` file and rename it to `clinvar_dataset.xml.gz`.
+*Data pipeline built during a research internship at FIIT STU (07–08.2025);
+benchmark added 11.2026.*
 
-### 2. Convert ClinVar XML to CSV
-Run the following script to convert the downloaded XML data into a CSV file. This will create `data/clinvar_csv_dataset.csv`.
+## Reproduce
 
-```bash
-python3 src/s01_clinvar_xml_to_csv.py
-```
-
-### 3. Fetch PubMed Abstracts
-This script extracts unique PubMed references from the CSV file and fetches the abstract for each article.
-
-```bash
-python3 src/s03_fetch_pubmed_abstracts.py
-```
-
-### 4. Download Linked PDFs
-To train the model, you will also need the full text from linked PDF articles.
-
-**a. Generate DOI list:**
-First, create a `dois.txt` file containing all the DOIs from the dataset.
-```bash
-python3 scripts/make_doi_txt.py
-```
-
-**b. Download PDFs with PyPaperBot:**
-Use `PyPaperBot` to download the PDFs using the generated DOI list. Using `--use-doi-as-filename` is recommended for easier retrieval later.
+Requirements: Python ≥ 3.11, `curl`, [Ollama](https://ollama.com) for the LLM runs,
+about 1 GB of disk space for the ClinVar exports, and several GB more for the four Ollama models.
 
 ```bash
-python3 -m PyPaperBot --doi-file="dois.txt" --dwn-dir="./papers_by_doi" --use-doi-as-filename
+make install     # create .venv and install dependencies
+make benchmark   # download ClinVar exports, fetch PubMed abstracts, build gene-disjoint splits
+make baselines   # majority class and TF-IDF + logistic regression
+ollama serve     # in a second terminal, keep it running
+make eval        # every LLM with and without abstracts (pulls missing models)
+make report      # metrics, bootstrap CIs, significance tests, figures
 ```
 
-### 5. Extract Text from PDFs
-Process the downloaded PDFs to extract their text content.
+`make all` runs the four pipeline steps in order once Ollama is running.
 
-```bash
-python3 src/s04_extract_pdfs.py
-```
+| Step | What it does | Output |
+|---|---|---|
+| `benchmark` | Downloads `variant_summary.txt.gz` and `var_citations.txt` from the ClinVar FTP (skipped if present). Keeps high-confidence, single-gene germline variants; drops generic citations (cited by more than 200 variants) and variants with more than 8 papers. Fetches the abstracts from PubMed (cached) and samples a gene-disjoint split: 100 test variants per class, at most 3 per gene and class, seed 42. | `data/benchmark/test.jsonl`, `train.jsonl`, `abstracts_cache.jsonl` |
+| `baselines` | Majority class; TF-IDF + logistic regression on the variant name, and on name + abstracts. | `results/predictions/majority.jsonl`, `tfidf-*.jsonl` |
+| `eval` | Runs each model on the test split with the abstracts, then without them (ablation). Resumable: re-running only fills in missing predictions. | `results/predictions/llm-<model>[-no-evidence].jsonl` |
+| `report` | Macro-F1 and accuracy with bootstrap 95% CIs, paired bootstrap and McNemar tests, figures. Also rewrites the Results section at the end of this README. | `results/metrics.json`, `results/results.md`, `results/figures/` |
 
-### 6. Prepare Data for Analysis
-This script preprocesses and organizes the data from all previous steps (CSV, abstracts, PDF text) to make it ready for modeling.
+Useful variations:
+- One model only: `make eval MODELS="qwen2.5:7b"`
+- Quick smoke test: `.venv/bin/python -m benchmark.run_llm --model qwen2.5:3b --limit 20`
+- Hugging Face instead of Ollama: `--backend hf` (install `requirements-gpu.txt` first)
+- Tests and lint: `make test`, `make lint`
 
-```bash
-python3 src/s05_data_preparation.py
-```
-
-### 7. LLM Analysis
-Once the data is prepared, use this script to perform the analysis with a Large Language Model.
-
-```bash
-python3 src/s06_LLM_analysis.py
-```
-
-## Additional Scripts
-
-### Data Visualization
-*   `scripts/make_graphics.py`: Generates various plots and graphics from the ClinVar CSV data.
-
-### Data Exploration
-*   `src/s02_analyze_citation_sources.py`: Analyzes the citation sources in the dataset. We chose to focus on PubMed as it comprises the majority of citations.
-*   `scripts/clinvar_preview.py`: A utility script to inspect a small snippet of the ClinVar XML. It can be used with the provided `data/example.xml`.
-*   `scripts/find_variants_with_papers.py`: A script to identify and list genetic variants that have associated scientific papers.
-
-### Helper Scripts & Utilities
-*   `scripts/structure_data.py`: A helper script to structure data into the final format required for the LLM input.
-*   `scripts/find_duplicates.py`: A utility to find and report duplicate entries within the dataset.
-*   `scripts/num_words_in_pdf.py`: Calculates and shows the word count for the extracted text from the downloaded paper.
+**Note on exact reproduction.** `make benchmark` downloads the *latest* monthly ClinVar
+release, and PubMed records change, so a rebuild can produce a slightly different test set
+from the one behind the reported numbers. The reported results use the ClinVar release of November 2026.
 
 <!-- results:start (generated by `make report`; do not edit by hand) -->
 ## Results
