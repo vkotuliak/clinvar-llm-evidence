@@ -4,7 +4,7 @@ Task: given a variant (gene + HGVS name) and the abstracts of the PubMed papers 
 submitters cited for it, predict its aggregate germline classification in 3 classes:
 ``P/LP`` (pathogenic / likely pathogenic), ``B/LB`` (benign / likely benign), ``VUS``.
 
-Design choices (see README "Method"):
+Design choices:
 * High-confidence labels only (>=2 concordant submitters, expert panel or practice guideline).
 * Generic citations (ACMG guidelines, population databases, ...) cited by more than
   ``GENERIC_PMID_THRESHOLD`` variants are removed - they say nothing about a specific variant.
